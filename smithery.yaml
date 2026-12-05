@@ -1,0 +1,15 @@
+# Smithery listing config — https://smithery.ai/docs
+#
+# This is a first-party hosted (remote) MCP server. It runs on Cloudflare
+# Workers at https://mcp.audiala.com/mcp and cannot be self-hosted as-is
+# (it fronts Audiala's destinations index and contact-capture pipeline).
+runtime: external
+metadata:
+  name: Audiala
+  description: >-
+    Audio guides for 44,000+ places in 1,900+ cities from Audiala.
+    Find cities, look up audio guides for monuments, hand trip planning
+    to Audiala's trip planner, and reach the Audiala team. Free, no API key —
+    connect straight to https://mcp.audiala.com/mcp.
+  url: https://mcp.audiala.com/mcp
+  transport: streamable-http

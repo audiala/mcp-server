@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.audiala/mcp",
+  "title": "Audiala",
+  "description": "Audio guides for 44,000+ places in 1,900+ cities, with narrated previews in ChatGPT and Claude.",
+  "version": "0.4.10",
+  "websiteUrl": "https://mcp.audiala.com/",
+  "repository": {
+    "url": "https://github.com/audiala/mcp-server",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.audiala.com/mcp"
+    }
+  ]
+}

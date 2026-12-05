@@ -1,0 +1,62 @@
+name = "audiala-mcp-server"
+main = "src/index.js"
+compatibility_date = "2026-04-27"
+
+# Public MCP server. Exposes audiala.com audio-guide content as callable tools to any
+# MCP-capable AI assistant (Claude, ChatGPT, Cursor, etc.):
+#   - free, no API key required
+#   - clean structured responses
+#   - 45-second audio previews only (same as audiala.com place pages); full audio in-app
+#   - ticket links route through the Audiala ticket-redirect proxy.
+
+# Custom Domain (auto-creates a proxied DNS record for the subdomain).
+# Compared to a `pattern + zone_name` route, this also handles the DNS record
+# so we don't need a separate manual CNAME / A record.
+routes = [
+  { pattern = "mcp.audiala.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+# v0.3 anti-spam — Cloudflare native rate-limit bindings. Period must be 10
+# or 60 (seconds). Longer windows live in Supabase (mcp_contact_rate_log).
+#
+# MCP_GLOBAL_RATE: 100 / 60s per IP — DDOS shield, applies to every /mcp POST.
+# MCP_CONTACT_RATE: 5 / 60s per IP — burst shield specifically for the
+#                  audiala_contact_team tool (each call triggers an SES email).
+[[unsafe.bindings]]
+name = "MCP_GLOBAL_RATE"
+type = "ratelimit"
+namespace_id = "1001"
+simple = { limit = 100, period = 60 }
+
+[[unsafe.bindings]]
+name = "MCP_CONTACT_RATE"
+type = "ratelimit"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+# In-memory caching is sufficient for v0.1 (destinations index is fetched
+# through Cloudflare's Cache API anyway). Add a KV namespace later if
+# cold-start latency on a fresh isolate becomes painful:
+#   npx wrangler kv namespace create DESTINATIONS_KV
+# then uncomment:
+# [[kv_namespaces]]
+# binding = "DESTINATIONS_KV"
+# id = "<id from above>"
+
+[vars]
+DESTINATIONS_INDEX_URL = "https://audiala.com/search/en/destinations-index.json"
+TICKET_REDIRECT_URL = "https://ifflolsmdgzptqpvjitu.supabase.co/functions/v1/ticket-redirect"
+# v0.2 — audiala_contact_team forwards each call to a Supabase fn that emails
+# the Audiala team. Endpoint is non-secret; the bearer token (MCP_CAPTURE_TOKEN)
+# is set with `npx wrangler secret put MCP_CAPTURE_TOKEN`.
+MCP_CAPTURE_URL = "https://ifflolsmdgzptqpvjitu.supabase.co/functions/v1/mcp-contact-capture"
+
+# Secrets — set with `npx wrangler secret put <NAME>`:
+#   MCP_CAPTURE_TOKEN  — shared bearer token; mcp-contact-capture verifies it.
+#   OPENAI_APPS_CHALLENGE — ChatGPT app directory domain-verification token,
+#                        served at /.well-known/openai-apps-challenge.
+#   (PostHog uses the public client-side capture token embedded in src/index.js;
+#    no secret needed.)

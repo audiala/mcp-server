@@ -1,0 +1,21 @@
+{
+  "name": "audiala-mcp-server",
+  "version": "0.4.10",
+  "description": "Public MCP server for the Audiala audio-guide catalog — hosted at https://mcp.audiala.com/mcp (streamable HTTP, free, no API key).",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/audiala/mcp-server.git"
+  },
+  "homepage": "https://mcp.audiala.com",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "tail": "wrangler tail",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.54.0"
+  }
+}
