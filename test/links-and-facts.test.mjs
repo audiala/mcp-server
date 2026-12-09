@@ -124,7 +124,7 @@ test("get_trip_planner_link carries utm_source=mcp by default, utm_source=claude
 test("widget embeds complete I18N entries and askModel follow-up prompt for all 11 languages", async () => {
   const resource = await rpc("resources/read", { uri: "ui://audiala/card-v1.html" });
   const html = resource.contents[0].text;
-  const match = html.match(/var I18N = (\{[\s\S]*?\n  \});/);
+  const match = html.match(/var I18N\s*=\s*(\{[\s\S]*?\}\s*\});/);
   assert.ok(match, "I18N table must exist in widget HTML");
   const i18n = Function(`"use strict"; return (${match[1]});`)();
   const expectedLangs = ["en", "fr", "de", "es", "it", "pt", "ru", "ja", "zh", "cs", "hi"];

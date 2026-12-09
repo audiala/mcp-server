@@ -18,6 +18,8 @@
  * the full narration stays in the app.
  */
 
+import { minifyHtmlDoc } from "./minify.js";
+
 export const WIDGET_URI = "ui://audiala/card-v1.html";
 
 // Origins the view loads images/audio from. Kept in sync with the hosts the
@@ -31,7 +33,7 @@ export const WIDGET_RESOURCE_DOMAINS = [
   "https://upload.wikimedia.org",
 ];
 
-export const WIDGET_HTML = `<!DOCTYPE html>
+export const WIDGET_HTML_SOURCE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -513,3 +515,5 @@ export const WIDGET_HTML = `<!DOCTYPE html>
 </script>
 </body>
 </html>`;
+
+export const WIDGET_HTML = minifyHtmlDoc(WIDGET_HTML_SOURCE);
