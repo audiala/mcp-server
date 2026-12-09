@@ -196,8 +196,8 @@ test("new names return the same cards as the names of v0.4.8, with neutral notes
 test("the card labels the planner button without a day count when none was given", async () => {
   const resource = await rpc("resources/read", { uri: "ui://audiala/card-v1.html" });
   const html = resource.contents[0].text;
-  assert.match(html, /d\.days \? t\("plan", \{ d: d\.days \}\) : t\("planner"\)/);
-  const i18n = Function(`"use strict"; return (${html.match(/var I18N = (\{[\s\S]*?\n  \});/)[1]});`)();
+  assert.match(html, /d\.days\s*\?\s*t\("plan",\s*\{\s*d:\s*d\.days\s*\}\)\s*:\s*t\("planner"\)/);
+  const i18n = Function(`"use strict"; return (${html.match(/var I18N\s*=\s*(\{[\s\S]*?\}\s*\});/)[1]});`)();
   for (const [lang, strings] of Object.entries(i18n)) {
     assert.ok(strings.planner && !/\{d\}/.test(strings.planner), `${lang}.planner`);
     // The card carries no offer or pricing line.

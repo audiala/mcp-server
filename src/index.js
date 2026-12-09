@@ -39,6 +39,7 @@ import {
   FIND_CITY_OUTPUT,
   PLAN_TRIP_OUTPUT,
 } from "./schemas.js";
+import { minifyHtmlDoc } from "./minify.js";
 import { WIDGET_HTML, WIDGET_RESOURCE_DOMAINS, WIDGET_URI } from "./widget.js";
 
 // Newest first. `initialize` echoes the client's version when supported.
@@ -644,10 +645,31 @@ function withUtm(url, requestMeta, campaign, lang) {
   return u.toString();
 }
 
+const KEEP_EMPTY_ARRAY_KEYS = new Set(["top_places", "matches", "suggestions", "interests"]);
+
+function omitEmpty(value, keepNullKeys) {
+  if (Array.isArray(value)) {
+    return value.map((item) => omitEmpty(item, keepNullKeys));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      if (v === null && (!keepNullKeys || !keepNullKeys.has(k))) continue;
+      if (Array.isArray(v) && v.length === 0 && !KEEP_EMPTY_ARRAY_KEYS.has(k)) continue;
+      out[k] = omitEmpty(v, keepNullKeys);
+    }
+    return out;
+  }
+  return value;
+}
+
 function toolResult(structured, isError = false) {
+  const keepNullKeys = structured?.kind === "contact" ? new Set(["email"]) : null;
+  const compact = omitEmpty(structured, keepNullKeys);
   return {
-    content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
-    structuredContent: structured,
+    content: [{ type: "text", text: JSON.stringify(compact) }],
+    structuredContent: compact,
     isError,
   };
 }
@@ -704,11 +726,10 @@ async function toolFindCity(args, env, ctx, requestMeta) {
   }
   const [top] = matches;
   const [card, topQid] = await cityCard(top, placesInCity(index, top), lang, requestMeta, "mcp_find_city", 8);
-  // Other matches need their own city page for the Q-id (edge-cached).
-  const qids = [
-    topQid,
-    ...(await Promise.all(matches.slice(1).map(async (c) => (await fetchPageMeta(pageUrl(c.u)))?.city_qid || null))),
-  ];
+  // Only the primary city card fetches its HTML page (hero, summary, editorial
+  // place order, and Q-id). Secondary matches reuse any Q-id already present in
+  // the index entry and otherwise fall back to the localized /download router,
+  // avoiding up to 4 × ~150 KB inbound HTML fetches per disambiguation call.
   return toolResult({
     kind: "city",
     query: args.name,
@@ -721,7 +742,7 @@ async function toolFindCity(args, env, ctx, requestMeta) {
       monuments_count: c.g || null,
       url: pageUrl(c.u),
       app_url: appResolverUrl(c.u, lang),
-      open_in_app: cityOpenInApp(qids[i], lang, requestMeta, "mcp_find_city"),
+      open_in_app: cityOpenInApp(i === 0 ? topQid : (c.q || c.qid || null), lang, requestMeta, "mcp_find_city"),
     })),
   });
 }
@@ -1366,6 +1387,8 @@ const LANDING_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
+const LANDING_HTML_MIN = minifyHtmlDoc(LANDING_HTML);
+
 const WELL_KNOWN = {
   protocol: "mcp",
   protocolVersion: PROTOCOL_VERSION,
@@ -1378,11 +1401,55 @@ const WELL_KNOWN = {
   tools: DEFAULT_TOOLS.map(({ name, description }) => ({ name, description })),
 };
 
+const WELL_KNOWN_JSON = JSON.stringify(WELL_KNOWN);
+
+function weakEtagFor(text) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  const hex = (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+  return `W/"${SERVER_VERSION}-${hex}"`;
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (trimmed === "*") return true;
+  const strip = (t) => t.trim().replace(/^W\//i, "").trim();
+  const target = strip(etag);
+  const tokens = trimmed.match(/(?:W\/)?"(?:[^"\\]|\\.)*"/gi);
+  return Boolean(tokens && tokens.some((tok) => strip(tok) === target));
+}
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, MCP-Protocol-Version",
+  "Access-Control-Max-Age": "86400",
 };
+
+const STATIC_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
+const LANDING_ETAG = weakEtagFor(LANDING_HTML_MIN);
+const WELL_KNOWN_ETAG = weakEtagFor(WELL_KNOWN_JSON);
+
+function cachedStaticResponse(request, body, contentType, etag) {
+  const headers = {
+    ...CORS,
+    "Content-Type": contentType,
+    "Cache-Control": STATIC_CACHE_CONTROL,
+    ETag: etag,
+  };
+  if (etagMatches(request.headers.get("If-None-Match"), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+}
 
 function buildRequestMeta(request, pathname) {
   return {
@@ -1414,11 +1481,8 @@ export default {
       return new Response(null, { status: 204, headers: CORS });
     }
 
-    if (pathname === "/" && request.method === "GET") {
-      return new Response(LANDING_HTML, {
-        status: 200,
-        headers: { ...CORS, "Content-Type": "text/html; charset=utf-8" },
-      });
+    if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+      return cachedStaticResponse(request, LANDING_HTML_MIN, "text/html; charset=utf-8", LANDING_ETAG);
     }
 
     // ChatGPT app directory domain verification. The token comes from the
@@ -1432,15 +1496,18 @@ export default {
     }
 
     // Claude and directories show the server's favicon.
-    if ((pathname === "/favicon.ico" || pathname === "/favicon.png") && request.method === "GET") {
-      return Response.redirect("https://audiala.com/favicon-192.png", 301);
+    if ((pathname === "/favicon.ico" || pathname === "/favicon.png") && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: "https://audiala.com/favicon-192.png",
+          "Cache-Control": "public, max-age=86400",
+        },
+      });
     }
 
-    if (pathname === "/.well-known/mcp.json" && request.method === "GET") {
-      return new Response(JSON.stringify(WELL_KNOWN, null, 2), {
-        status: 200,
-        headers: { ...CORS, "Content-Type": "application/json" },
-      });
+    if (pathname === "/.well-known/mcp.json" && (request.method === "GET" || request.method === "HEAD")) {
+      return cachedStaticResponse(request, WELL_KNOWN_JSON, "application/json", WELL_KNOWN_ETAG);
     }
 
     // Streamable HTTP: this server never opens a server→client SSE stream.
