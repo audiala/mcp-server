@@ -712,10 +712,7 @@ let ATLAS_CACHE = null;
 async function getAtlasIndex(env) {
   if (ATLAS_CACHE && Date.now() - ATLAS_CACHE.at < ATLAS_TTL_MS) return ATLAS_CACHE.data;
   const url = env?.ATLAS_INDEX_URL || DEFAULT_ATLAS_INDEX_URL;
-  const res = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": `${SERVER_NAME}/${SERVER_VERSION}` },
-    cf: { cacheTtlByStatus: { "200-299": 3600, "400-599": 0 }, cacheEverything: true },
-  });
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
   if (!res.ok) return null;
   const data = await res.json();
   ATLAS_CACHE = { at: Date.now(), data };
