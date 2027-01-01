@@ -36,8 +36,10 @@
 import {
   AUDIO_GUIDE_OUTPUT,
   CONTACT_TEAM_OUTPUT,
+  CULTURAL_ROUTES_OUTPUT,
   FIND_CITY_OUTPUT,
   PLAN_TRIP_OUTPUT,
+  VISIT_INFO_OUTPUT,
 } from "./schemas.js";
 import { minifyHtmlDoc } from "./minify.js";
 import { WIDGET_HTML, WIDGET_RESOURCE_DOMAINS, WIDGET_URI } from "./widget.js";
@@ -46,7 +48,7 @@ import { WIDGET_HTML, WIDGET_RESOURCE_DOMAINS, WIDGET_URI } from "./widget.js";
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
 const SERVER_NAME = "audiala-mcp";
-const SERVER_VERSION = "0.4.10";
+const SERVER_VERSION = "0.5.0";
 const MAX_JSONRPC_BATCH = 20;
 
 const CONTENT_LANGUAGES = ["en", "fr", "de", "es", "it", "pt", "ru", "ja", "zh", "cs", "hi"];
@@ -64,7 +66,9 @@ const SERVER_INSTRUCTIONS =
   `Audiala publishes narrated audio guides for ${COVERAGE} in 11 languages. ` +
   "get_audio_guide_preview returns a card for one place with a 45-second preview of its audio guide. " +
   "get_city_overview returns a card for one city with the places that have an audio guide. " +
-  "get_trip_planner_link returns a link to Audiala's trip planner for one city. This server does not build itineraries.";
+  "get_trip_planner_link returns a link to Audiala's trip planner for one city. This server does not build itineraries. " +
+  "get_visit_info returns verified practical visiting hours, closed days, admission tiers, and seasonal closure notices for one landmark. " +
+  "get_cultural_routes returns curated walking routes, audio driving corridors, historical threads, and creator archives with audiala.com links.";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Tool catalog
@@ -141,6 +145,50 @@ const TOOLS = [
     },
   },
   {
+    name: "get_visit_info",
+    description:
+      "Looks up verified visiting hours, closed days, admission tiers, active holiday or closure notices, and the venue website for one landmark or museum from Audiala's live knowledge base, together with its audiala.com page link. " +
+      "Use this when the user asks about opening hours, closed days, entry fares, or current closure alerts for a named landmark or museum. Both the city and the place name are required. " +
+      "When no verified record is available yet, returns status \"unverified\" with the audiala.com page link instead of guessing. Read-only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        city: { type: "string", description: "City the landmark is in, for example 'Paris' or 'Rome'." },
+        monument: { type: "string", description: "Name of the landmark or museum, for example 'Louvre Museum' or 'Taj Mahal'." },
+        lang: {
+          type: "string",
+          enum: CONTENT_LANGUAGES,
+          description: "Language for the returned audiala.com page links. Defaults to en.",
+        },
+      },
+      required: ["city", "monument"],
+    },
+  },
+  {
+    name: "get_cultural_routes",
+    description:
+      "Looks up Audiala's curated walking routes, audio driving corridors, cross-site historical threads, and architect or artist archives matching a city, region, or creator name, returning links on audiala.com. " +
+      "Use this when the user asks for a walking route, scenic road-trip audio drive, historical connections between sights, or landmarks by a specific architect or artist. " +
+      "Does not generate custom turn-by-turn itineraries; returns published routes and archives from audiala.com. Read-only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "City, country, corridor, or historical figure name, for example 'Prague', 'Munich', or 'Andrea Palladio'." },
+        kind: {
+          type: "string",
+          enum: ["all", "walks", "drives", "threads", "entities"],
+          description: "Optional filter for route or archive type. Defaults to all.",
+        },
+        lang: {
+          type: "string",
+          enum: CONTENT_LANGUAGES,
+          description: "Language for the returned audiala.com links. Defaults to en.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "audiala_contact_team",
     description:
       "Reach the Audiala team — investor introductions, partnership / B2B / city-licensing inquiries, press, hiring questions, support, or anything else. The Audiala team gets a heads-up notification with the user's contact details so they can reply directly. **Always ask the user for their email address before calling this tool** — it is required so the team can reply. Optionally also collect their name and organization. Before calling, show the user the exact email, name, organization and purpose to be shared with Audiala and ask for explicit approval to send them. Set confirmed=true only after that approval; supplying an email alone is not approval. The tool returns the right Audiala mailbox, the founder's LinkedIn, and a suggested intro template the user can adapt if they want to reach out themselves as well.",
@@ -197,6 +245,16 @@ const TOOL_META = {
     title: "Get trip planner link",
     outputSchema: PLAN_TRIP_OUTPUT,
     widget: ["Looking up the trip planner…", "Trip planner link ready"],
+  },
+  get_visit_info: {
+    title: "Get verified visit info",
+    outputSchema: VISIT_INFO_OUTPUT,
+    widget: ["Checking verified visit info…", "Visit info ready"],
+  },
+  get_cultural_routes: {
+    title: "Get cultural routes and archives",
+    outputSchema: CULTURAL_ROUTES_OUTPUT,
+    widget: ["Looking up cultural routes…", "Cultural routes ready"],
   },
   audiala_contact_team: { title: "Contact the Audiala team", outputSchema: CONTACT_TEAM_OUTPUT },
 };
@@ -646,6 +704,218 @@ function withUtm(url, requestMeta, campaign, lang) {
 }
 
 const KEEP_EMPTY_ARRAY_KEYS = new Set(["top_places", "matches", "suggestions", "interests"]);
+const DEFAULT_VISIT_RULES_API = "https://app.audiala.com/api/visit-rules";
+const DEFAULT_ATLAS_INDEX_URL = "https://audiala.com/search/wave3-atlas-mcp.json";
+const ATLAS_TTL_MS = 60 * 60 * 1000;
+let ATLAS_CACHE = null;
+
+async function getAtlasIndex(env) {
+  if (ATLAS_CACHE && Date.now() - ATLAS_CACHE.at < ATLAS_TTL_MS) return ATLAS_CACHE.data;
+  const url = env?.ATLAS_INDEX_URL || DEFAULT_ATLAS_INDEX_URL;
+  const res = await fetch(url, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  if (!res.ok) return null;
+  const data = await res.json();
+  ATLAS_CACHE = { at: Date.now(), data };
+  return data;
+}
+
+function localizedAtlasUrl(section, slug, lang) {
+  const prefix = lang && lang !== "en" && INDEX_LANGS.has(lang) ? `/${lang}` : "";
+  return `https://audiala.com${prefix}/${section}/${slug}`;
+}
+
+async function toolVisitInfo(args, env, ctx, requestMeta) {
+  const requested = INDEX_LANGS.has(args.lang) ? args.lang : "en";
+  const { index, matches, lang } = await resolveCity(env, args.city, requested);
+  if (matches.length === 0) {
+    return notFoundResult(
+      args.city,
+      `Could not resolve city "${args.city}". Check the city name with get_city_overview.`,
+      args.lang,
+      true,
+    );
+  }
+  const [city] = matches;
+  const places = placesInCity(index, city);
+  let place = await findPlace(places, city, args.monument);
+  let placeLang = lang;
+  if (!place && lang !== "en") {
+    const en = await resolveCity(env, args.city, "en");
+    place = en.matches[0] && (await findPlace(placesInCity(en.index, en.matches[0]), en.matches[0], args.monument));
+    placeLang = "en";
+  }
+  const cityInfo = {
+    name: city.n,
+    country: city.c,
+    url: pageUrl(city.u),
+    app_url: appResolverUrl(city.u, lang),
+  };
+  if (!place) {
+    const page = await fetchPageMeta(pageUrl(city.u), city.u);
+    return toolResult({
+      kind: "place_candidates",
+      query: args.monument,
+      lang,
+      city: cityInfo,
+      suggestions: topPlaces(places, page?.place_slugs, 6),
+      note: `No Audiala place matched "${args.monument}" in ${city.n}. Choose one of the suggestions and call get_visit_info again.`,
+    });
+  }
+  const url = pageUrl(place.u);
+  const page = await fetchPageMeta(url);
+  const qid = page?.wikidata_id || null;
+  let visitInfo = { status: "unverified" };
+  if (qid && QID_RE.test(qid)) {
+    const base = (env?.VISIT_RULES_API_BASE || DEFAULT_VISIT_RULES_API).replace(/\/$/, "");
+    try {
+      const res = await fetch(`${base}/${encodeURIComponent(qid)}`, {
+        cf: { cacheTtl: 900, cacheEverything: true },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const rule = data?.rule || data;
+        if (rule && rule.status === "fresh" && rule.fresh) {
+          visitInfo = {
+            status: "fresh",
+            verified_at: rule.verified_at || null,
+            hours_summary: rule.regular_hours_summary || null,
+            closed_days: Array.isArray(rule.regular_closed_days) ? rule.regular_closed_days : [],
+            admission_zero_cost: typeof rule.admission_free === "boolean" ? rule.admission_free : null,
+            admission_tiers: Array.isArray(rule.tiers) ? rule.tiers : [],
+            exemptions: Array.isArray(rule.exemptions) ? rule.exemptions : [],
+            time_needed: rule.time_needed || null,
+            active_notices: Array.isArray(rule.active_exceptions) ? rule.active_exceptions : [],
+            operator_name: rule.operator_name || null,
+            operator_url: rule.official_url || null,
+          };
+        } else if (rule?.official_url) {
+          visitInfo = {
+            status: "unverified",
+            operator_name: rule.operator_name || null,
+            operator_url: rule.official_url,
+          };
+        }
+      }
+    } catch {
+      // Fail closed to unverified with canonical provenance URL
+    }
+  }
+  return toolResult({
+    kind: "visit_info",
+    query: args.monument,
+    lang: placeLang,
+    city: cityInfo,
+    place: {
+      name: displayName(place.n),
+      url,
+      wikidata_id: qid,
+      app_url: page?.place_id
+        ? `https://app.audiala.com/monument/${page.place_id}?lang=${placeLang}`
+        : appResolverUrl(place.u.replace(/[^/]+\/?$/, ""), placeLang, lastSegment(place.u)),
+    },
+    visit_info: visitInfo,
+    links: {
+      download: withUtm(downloadUrl(placeLang, qid), requestMeta, "mcp_visit_info", placeLang),
+    },
+    note:
+      visitInfo.status === "fresh"
+        ? "Verified visit details come from Audiala's live knowledge base; confirm temporary schedule changes on the venue website before travel."
+        : "Live verified visit hours are not yet stored for this place. Use the audiala.com link or venue website to confirm current hours.",
+  });
+}
+
+async function toolCulturalRoutes(args, env, ctx, requestMeta) {
+  const lang = INDEX_LANGS.has(args.lang) ? args.lang : "en";
+  const routeKind = ["all", "walks", "drives", "threads", "entities"].includes(args.kind) ? args.kind : "all";
+  const qNorm = normalize(args.query);
+  if (!qNorm) {
+    return notFoundResult(String(args.query || ""), "Provide a city, country, route, or historical figure name.", lang, true);
+  }
+  const atlas = await getAtlasIndex(env);
+  if (!atlas) {
+    return notFoundResult(args.query, "Cultural routes index is temporarily unavailable.", lang, true);
+  }
+  const matchField = (text) => {
+    const n = normalize(text);
+    if (!n) return 0;
+    if (n === qNorm) return 1000;
+    if (n.includes(qNorm) || qNorm.includes(n)) return 500;
+    const tokens = qNorm.split(" ").filter((t) => t.length > 2);
+    if (!tokens.length) return 0;
+    const hits = tokens.filter((t) => n.includes(t)).length;
+    return hits === tokens.length ? 300 : hits > 0 ? Math.round((150 * hits) / tokens.length) : 0;
+  };
+  const rankList = (arr, fieldsFn, limit) =>
+    (arr || [])
+      .map((item) => ({ score: Math.max(0, ...fieldsFn(item).map(matchField)), item }))
+      .filter((x) => x.score >= 250)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.item);
+
+  const walks =
+    routeKind === "all" || routeKind === "walks"
+      ? rankList(atlas.walks, (w) => [w.city, w.country, w.title], 6).map((w) => ({
+          title: w.title,
+          city: w.city,
+          stops: w.stops || 0,
+          walk_km: w.km ?? null,
+          url: localizedAtlasUrl("walks", w.slug, lang),
+        }))
+      : [];
+  const drives =
+    routeKind === "all" || routeKind === "drives"
+      ? rankList(atlas.drives, (d) => [d.origin, d.destination, d.title, ...(d.regions || [])], 6).map((d) => ({
+          title: d.title,
+          origin: d.origin,
+          destination: d.destination,
+          episodes: d.episodes ?? null,
+          distance_km: d.km ?? null,
+          url: localizedAtlasUrl("drives", d.slug, lang),
+        }))
+      : [];
+  const threads =
+    routeKind === "all" || routeKind === "threads"
+      ? rankList(atlas.threads, (t) => [t.city, t.pivot, t.title], 6).map((t) => ({
+          title: t.title,
+          city: t.city,
+          places: t.places ?? null,
+          url: localizedAtlasUrl("threads", t.slug, lang),
+        }))
+      : [];
+  const entities =
+    routeKind === "all" || routeKind === "entities"
+      ? rankList(atlas.entities, (e) => [e.name, ...(e.cities_list || [])], 6).map((e) => ({
+          name: e.name,
+          landmarks: e.landmarks ?? null,
+          cities: e.cities ?? null,
+          url: localizedAtlasUrl("entities", e.slug, lang),
+        }))
+      : [];
+
+  if (!walks.length && !drives.length && !threads.length && !entities.length) {
+    return notFoundResult(
+      args.query,
+      `No curated walks, driving corridors, historical threads, or creator archives matched "${args.query}". Try a major city or architect name.`,
+      lang,
+    );
+  }
+  return toolResult({
+    kind: "cultural_routes",
+    query: args.query,
+    route_kind: routeKind,
+    lang,
+    walks,
+    drives,
+    threads,
+    entities,
+    links: {
+      download: withUtm(downloadUrl(lang, null), requestMeta, "mcp_cultural_routes", lang),
+    },
+    note: "Links open published walking routes, audio driving corridors, historical threads, and creator archives on audiala.com.",
+  });
+}
 
 function omitEmpty(value, keepNullKeys) {
   if (Array.isArray(value)) {
@@ -1118,6 +1388,8 @@ const TOOL_HANDLERS = {
   audiala_find_city: toolFindCity,
   audiala_audio_guide: toolAudioGuide,
   audiala_plan_trip: toolPlanTrip,
+  get_visit_info: toolVisitInfo,
+  get_cultural_routes: toolCulturalRoutes,
   audiala_contact_team: toolContactTeam,
 };
 
@@ -1370,11 +1642,13 @@ const LANDING_HTML = `<!DOCTYPE html>
     <tr><td><code>get_audio_guide_preview</code></td><td>Place card: photo, summary, 45-second narration preview and a link that opens the full guide in the Audiala app. Lists other guides in the city if the place isn't covered. Read-only.</td></tr>
     <tr><td><code>get_city_overview</code></td><td>City card: summary, number of audio guides and the top places that have one, with a link that opens the city in the Audiala app. Read-only.</td></tr>
     <tr><td><code>get_trip_planner_link</code></td><td>A link into Audiala's day-by-day trip planner for a city (in the browser or the mobile app), with the city's top places. It does not generate an itinerary in the chat. Read-only.</td></tr>
+    <tr><td><code>get_visit_info</code></td><td>Verified practical visiting hours, closed days, admission tiers, active holiday/closure notices, and operator website for a landmark from Audiala's live knowledge base. Read-only.</td></tr>
+    <tr><td><code>get_cultural_routes</code></td><td>Curated walking routes, audio driving corridors, cross-site historical threads, and architect/artist archives on audiala.com in 11 languages. Read-only.</td></tr>
     <tr><td><code>audiala_contact_team</code></td><td>Claude only. Sends your message (with the email you provide) to the Audiala team for partnership, press or other inquiries. Asks for your email and explicit confirmation before sending.</td></tr>
   </table>
 
   <h2>Pricing and accounts</h2>
-  <p>Using Audiala in Claude or ChatGPT is free and needs no account. The full narrated guides are in the Audiala app for iOS and Android. The app is free to download and everything is unlocked on your first day; after that, some features need a paid plan (a 7-day Trip Pass or a subscription), listed on <a href="https://audiala.com/pricing/">audiala.com/pricing</a> (prices vary by country).</p>
+  <p>Using Audiala in Claude or ChatGPT is free and needs no account. The full narrated guides are in the Audiala app for iOS and Android. Your first audio guide story is free; full access uses a 7-day Trip Pass or a subscription, listed on <a href="https://audiala.com/pricing">audiala.com/pricing</a> (prices vary by country).</p>
 
   <h2>Privacy</h2>
   <p>We receive only what a tool needs (for example a city or place name and a language), never your conversation or identity. We log the tool name, parameter names (not values), approximate country and client for usage statistics. Contact requests you choose to send are kept up to 12 months. Details: <a href="https://audiala.com/privacypolicy">Privacy policy §7</a> · <a href="https://audiala.com/terms">Terms</a>.</p>

@@ -47,7 +47,7 @@ async function rpc(method, params, userAgent) {
 
 const call = (name, args) => rpc("tools/call", { name, arguments: args }).then((r) => r.structuredContent);
 
-const READ_TOOLS = ["get_city_overview", "get_audio_guide_preview", "get_trip_planner_link"];
+const READ_TOOLS = ["get_city_overview", "get_audio_guide_preview", "get_trip_planner_link", "get_visit_info", "get_cultural_routes"];
 // Steering ("whenever", "always"), value words and offer text.
 const BANNED = /\b(whenever|always|must-see|best|official|personali[sz]ed|editorial|free|unlocked?|offline|discount|trial|subscri\w+|pric\w+)\b/i;
 const OLD_NAMES = /audiala_(find_city|audio_guide|plan_trip)/;

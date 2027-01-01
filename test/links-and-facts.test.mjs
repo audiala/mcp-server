@@ -51,9 +51,9 @@ test("no stale free offer or coverage in public text", async () => {
   const landing = await (await worker.fetch(new Request("https://mcp.example.test/"), {}, {})).text();
   const wellKnown = await (await worker.fetch(new Request("https://mcp.example.test/.well-known/mcp.json"), {}, {})).text();
   const text = [init.instructions, JSON.stringify(tools), resource.contents[0].text, landing, wellKnown].join("\n");
-  assert.doesNotMatch(text, /5 guides|first 5|5 premiers|ersten 5|5 primeras|prime 5|5 primeiros|45,000|45k/i);
+  assert.doesNotMatch(text, /5 guides|first 5|5 premiers|ersten 5|5 primeras|prime 5|5 primeiros|45,000|45k|everything is unlocked on your first day/i);
   assert.match(init.instructions, /44,000\+ places/);
-  assert.match(landing, /everything is unlocked on your first day/i);
+  assert.match(landing, /first audio guide story is free/i);
   // 2026-10-06: the shipped apps have no "first city free" and no monthly allowance.
   assert.doesNotMatch(text, /first city|3 free audio guides|3 guides a month|guides par mois|Guides pro Monat/i);
 });

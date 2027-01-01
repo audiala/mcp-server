@@ -1,6 +1,6 @@
 {
   "name": "audiala-mcp-server",
-  "version": "0.4.10",
+  "version": "0.5.0",
   "description": "Public MCP server for the Audiala audio-guide catalog — hosted at https://mcp.audiala.com/mcp (streamable HTTP, free, no API key).",
   "license": "MIT",
   "private": true,

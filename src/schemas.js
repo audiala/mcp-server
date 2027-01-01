@@ -134,6 +134,137 @@ export const PLAN_TRIP_OUTPUT = {
   required: ["kind"],
 };
 
+export const VISIT_INFO_OUTPUT = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["visit_info", "place_candidates", "not_found"] },
+    query: { type: "string" },
+    lang: { type: "string" },
+    city: CITY,
+    place: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        url: { type: "string", description: "Public audiala.com page for the place." },
+        wikidata_id: nullableString,
+        app_url: { type: "string" },
+      },
+      required: ["name", "url"],
+    },
+    visit_info: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["fresh", "unverified"] },
+        verified_at: nullableString,
+        hours_summary: nullableString,
+        closed_days: { type: "array", items: { type: "string" } },
+        admission_zero_cost: { type: ["boolean", "null"] },
+        admission_tiers: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              audience: { type: "string" },
+              amount: { type: ["number", "string"] },
+              currency: { type: "string" },
+            },
+          },
+        },
+        exemptions: { type: "array", items: { type: "string" } },
+        time_needed: nullableString,
+        active_notices: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              state: { type: "string" },
+              start: { type: "string" },
+              end: { type: "string" },
+              label: { type: "string" },
+            },
+          },
+        },
+        operator_name: nullableString,
+        operator_url: nullableString,
+      },
+    },
+    suggestions: { type: "array", items: PLACE_REF },
+    links: LINKS,
+    note: { type: "string" },
+    message: NOT_FOUND.message,
+  },
+  required: ["kind"],
+};
+
+export const CULTURAL_ROUTES_OUTPUT = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["cultural_routes", "not_found"] },
+    query: { type: "string" },
+    route_kind: { type: "string" },
+    lang: { type: "string" },
+    walks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          city: { type: "string" },
+          stops: { type: "integer" },
+          walk_km: { type: ["number", "null"] },
+          url: { type: "string" },
+        },
+        required: ["title", "url"],
+      },
+    },
+    drives: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          origin: { type: "string" },
+          destination: { type: "string" },
+          episodes: { type: ["integer", "null"] },
+          distance_km: { type: ["number", "null"] },
+          url: { type: "string" },
+        },
+        required: ["title", "url"],
+      },
+    },
+    threads: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          city: { type: "string" },
+          places: { type: ["integer", "null"] },
+          url: { type: "string" },
+        },
+        required: ["title", "url"],
+      },
+    },
+    entities: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          landmarks: { type: ["integer", "null"] },
+          cities: { type: ["integer", "null"] },
+          url: { type: "string" },
+        },
+        required: ["name", "url"],
+      },
+    },
+    links: LINKS,
+    note: { type: "string" },
+    message: NOT_FOUND.message,
+  },
+  required: ["kind"],
+};
+
 export const CONTACT_TEAM_OUTPUT = {
   type: "object",
   properties: {
