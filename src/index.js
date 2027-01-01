@@ -705,7 +705,7 @@ function withUtm(url, requestMeta, campaign, lang) {
 
 const KEEP_EMPTY_ARRAY_KEYS = new Set(["top_places", "matches", "suggestions", "interests"]);
 const DEFAULT_VISIT_RULES_API = "https://app.audiala.com/api/visit-rules";
-const DEFAULT_ATLAS_INDEX_URL = "https://audiala.com/search/wave3-atlas-mcp.json";
+const DEFAULT_ATLAS_INDEX_URL = "https://audiala.com/data/wave3-atlas-mcp.json";
 const ATLAS_TTL_MS = 60 * 60 * 1000;
 let ATLAS_CACHE = null;
 

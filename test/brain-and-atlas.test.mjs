@@ -35,7 +35,7 @@ async function rpc(method, params, env) {
     }),
     {
       DESTINATIONS_INDEX_URL: "https://audiala.com/search/en/destinations-index.json",
-      ATLAS_INDEX_URL: "https://audiala.com/search/wave3-atlas-mcp.json",
+      ATLAS_INDEX_URL: "https://audiala.com/data/wave3-atlas-mcp.json",
       VISIT_RULES_API_BASE: "https://app.audiala.com/api/visit-rules",
       ...env,
     },
