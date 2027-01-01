@@ -53,18 +53,21 @@ test("get_visit_info returns verified live visit details and fails closed when u
     if (u === "https://audiala.com/en/italy/rome/pantheon") return new Response(PANTHEON_HTML);
     if (u === "https://app.audiala.com/api/visit-rules/Q10285") {
       return Response.json({
+        subject_qid: "Q10285",
         status: "ok",
-        rule: {
-          status: "fresh",
-          fresh: true,
-          verified_at: "2027-01-01T04:15:00Z",
-          regular_hours_summary: "Daily 08:30–19:15",
-          regular_closed_days: ["Dec 25", "Jan 1"],
-          admission_free: false,
-          tiers: [{ audience: "Adult", amount: 18, currency: "EUR" }],
-          operator_name: "Parco archeologico del Colosseo",
-          official_url: "https://colosseo.it/",
-        },
+        rules: [
+          {
+            status: "fresh",
+            fresh: true,
+            verified_at: "2027-01-01T04:15:00Z",
+            regular_hours_summary: "Daily 08:30–19:15",
+            regular_closed_days: ["Dec 25", "Jan 1"],
+            admission_free: false,
+            tiers: [{ audience: "Adult", amount: 18, currency: "EUR" }],
+            operator_name: "Parco archeologico del Colosseo",
+            official_url: "https://colosseo.it/",
+          },
+        ],
       });
     }
     if (u === "https://app.audiala.com/api/visit-rules/Q99309") {

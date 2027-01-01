@@ -712,7 +712,10 @@ let ATLAS_CACHE = null;
 async function getAtlasIndex(env) {
   if (ATLAS_CACHE && Date.now() - ATLAS_CACHE.at < ATLAS_TTL_MS) return ATLAS_CACHE.data;
   const url = env?.ATLAS_INDEX_URL || DEFAULT_ATLAS_INDEX_URL;
-  const res = await fetch(url, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": `${SERVER_NAME}/${SERVER_VERSION}` },
+    cf: { cacheTtlByStatus: { "200-299": 3600, "400-599": 0 }, cacheEverything: true },
+  });
   if (!res.ok) return null;
   const data = await res.json();
   ATLAS_CACHE = { at: Date.now(), data };
@@ -769,12 +772,17 @@ async function toolVisitInfo(args, env, ctx, requestMeta) {
     const base = (env?.VISIT_RULES_API_BASE || DEFAULT_VISIT_RULES_API).replace(/\/$/, "");
     try {
       const res = await fetch(`${base}/${encodeURIComponent(qid)}`, {
-        cf: { cacheTtl: 900, cacheEverything: true },
+        headers: { Accept: "application/json", "User-Agent": `${SERVER_NAME}/${SERVER_VERSION}` },
+        cf: { cacheTtlByStatus: { "200-299": 900, "400-599": 0 }, cacheEverything: true },
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
         const data = await res.json();
-        const rule = data?.rule || data;
+        const rulesArr = Array.isArray(data?.rules) ? data.rules : null;
+        const rule =
+          (rulesArr && (rulesArr.find((r) => r && r.status === "fresh" && r.fresh) || rulesArr[0])) ||
+          data?.rule ||
+          data;
         if (rule && rule.status === "fresh" && rule.fresh) {
           visitInfo = {
             status: "fresh",
